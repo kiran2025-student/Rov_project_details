@@ -1,455 +1,800 @@
 
-#!/usr/bin/env python3
+<!DOCTYPE html>
+<html lang="en">
 
-import time
-import threading
-from datetime import datetime, timezone
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROV Control & Health Dashboard</title>
 
-import board
-import adafruit_bno055
-import serial
+<style>
+* {
+    box-sizing: border-box;
+}
 
-from flask import Flask, jsonify, send_file, request
-from bno055_csv_logger import BNO055CSVLogger
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101827;
+    color: #f1f5f9;
+    font-family: Arial, sans-serif;
+}
 
-app = Flask(__name__)
+.container {
+    max-width: 1200px;
+    margin: auto;
+}
 
-# =====================================================
-# CONFIGURATION
-# =====================================================
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 25px;
+}
 
-STABLE_LIMIT = 10
-WARNING_LIMIT = 20
+h1 {
+    font-size: 25px;
+    margin: 0;
+}
 
-ARDUINO_PORT = "/dev/ttyACM0"
-ARDUINO_BAUD = 115200
+h2 {
+    font-size: 20px;
+    margin-top: 30px;
+}
 
-# =====================================================
-# SENSOR DATA
-# =====================================================
+h3 {
+    font-size: 16px;
+}
 
-sensor_data = {
-    "status": "Starting",
-    "updated": None,
-    "sensors": [],
-    "stability": {
-        "status": "WAITING",
-        "tilt": None
+.card {
+    background: #1e293b;
+    padding: 18px;
+    border-radius: 12px;
+    margin-bottom: 15px;
+    border: 1px solid #334155;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 15px;
+}
+
+.value {
+    font-size: 25px;
+    font-weight: bold;
+    margin: 10px 0;
+}
+
+.muted {
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.status {
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    background: #334155;
+}
+
+.good {
+    color: #4ade80;
+}
+
+.warning {
+    color: #facc15;
+}
+
+.bad {
+    color: #f87171;
+}
+
+.bar {
+    height: 9px;
+    background: #334155;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 12px;
+}
+
+.bar-fill {
+    height: 100%;
+    width: 0%;
+    background: #38bdf8;
+    transition: width 0.3s;
+}
+
+button {
+    background: #2563eb;
+    border: none;
+    padding: 11px 15px;
+    color: white;
+    border-radius: 7px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+button:hover {
+    opacity: 0.85;
+}
+
+.neutral {
+    background: #d97706;
+}
+
+.stop {
+    background: #dc2626;
+}
+
+input[type="range"] {
+    width: 100%;
+    margin: 15px 0;
+    accent-color: #38bdf8;
+}
+
+input[type="number"] {
+    width: 100%;
+    padding: 10px;
+    background: #0f172a;
+    border: 1px solid #475569;
+    color: white;
+    border-radius: 6px;
+    margin-bottom: 10px;
+}
+
+.motor-value {
+    font-size: 24px;
+    color: #38bdf8;
+    font-weight: bold;
+}
+
+.button-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sensor-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+}
+
+.sensor-data {
+    background: #0f172a;
+    padding: 10px;
+    border-radius: 7px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+footer {
+    text-align: center;
+    color: #64748b;
+    margin-top: 30px;
+    font-size: 12px;
+}
+
+@media(max-width:600px) {
+    body {
+        padding: 12px;
+    }
+
+    h1 {
+        font-size: 21px;
+    }
+
+    .card {
+        padding: 14px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<header>
+    <div>
+        <h1>ROV Control Dashboard</h1>
+        <p class="muted">Raspberry Pi | BNO055 | Arduino | PCA9685</p>
+    </div>
+
+    <span class="status" id="serverStatus">Connecting...</span>
+</header>
+
+
+<!-- ================================= -->
+<!-- RASPBERRY PI HEALTH -->
+<!-- ================================= -->
+
+<h2>Raspberry Pi System Health</h2>
+
+<div class="grid">
+
+    <div class="card">
+        <div class="muted">CPU Usage</div>
+        <div class="value" id="cpuUsage">--%</div>
+        <div class="bar">
+            <div class="bar-fill" id="cpuBar"></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="muted">CPU Temperature</div>
+        <div class="value" id="cpuTemp">-- °C</div>
+        <div class="muted">Processor temperature</div>
+    </div>
+
+    <div class="card">
+        <div class="muted">RAM Usage</div>
+        <div class="value" id="ramUsage">--%</div>
+        <div class="muted" id="ramDetails">-- / -- MB</div>
+        <div class="bar">
+            <div class="bar-fill" id="ramBar"></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="muted">Storage Usage</div>
+        <div class="value" id="diskUsage">--%</div>
+        <div class="muted" id="diskDetails">-- / -- GB</div>
+        <div class="bar">
+            <div class="bar-fill" id="diskBar"></div>
+        </div>
+    </div>
+
+</div>
+
+<div class="card">
+    <h3>System Information</h3>
+
+    <div class="sensor-row">
+        <div class="sensor-data">
+            <div class="muted">Hostname</div>
+            <p id="hostname">--</p>
+        </div>
+
+        <div class="sensor-data">
+            <div class="muted">IP Addresses</div>
+            <p id="ipAddresses">--</p>
+        </div>
+
+        <div class="sensor-data">
+            <div class="muted">System Uptime</div>
+            <p id="uptime">--</p>
+        </div>
+    </div>
+
+    <p class="muted" id="healthUpdated">Waiting for health data...</p>
+</div>
+
+
+<!-- ================================= -->
+<!-- MOTOR CONTROL -->
+<!-- ================================= -->
+
+<h2>Motor Control</h2>
+
+<div class="card">
+    <div class="button-row">
+        <span class="status" id="arduinoStatus">Arduino checking...</span>
+        <button class="neutral" onclick="neutralAllMotors()">
+            ALL MOTORS NEUTRAL
+        </button>
+    </div>
+
+    <p class="muted">
+        PWM range: 1000–2000 µs. 1500 µs is the configured neutral command.
+        This is not a hardware power cutoff.
+    </p>
+
+    <p class="muted" id="motorMessage">No motor command sent yet.</p>
+</div>
+
+<div class="grid" id="motorGrid"></div>
+
+
+<!-- ================================= -->
+<!-- ROBOT STABILITY -->
+<!-- ================================= -->
+
+<h2>Robot Stability</h2>
+
+<div class="card">
+    <div class="value" id="stabilityStatus">WAITING</div>
+    <div class="muted">Maximum absolute roll/pitch tilt</div>
+    <div class="value" id="stabilityTilt">-- °</div>
+</div>
+
+
+<!-- ================================= -->
+<!-- BNO055 SENSORS -->
+<!-- ================================= -->
+
+<h2>BNO055 Sensor Monitoring</h2>
+
+<div id="sensorGrid" class="grid">
+    <div class="card">Waiting for sensor data...</div>
+</div>
+
+<footer>
+    ROV Monitoring System | Raspberry Pi Web Dashboard
+</footer>
+
+</div>
+
+
+<script>
+
+// ======================================
+// MOTOR CONTROLS
+// ======================================
+
+const motorGrid = document.getElementById("motorGrid");
+
+for (let i = 0; i < 4; i++) {
+
+    const card = document.createElement("div");
+
+    card.className = "card";
+
+    card.innerHTML = `
+        <h3>Motor ${i + 1}</h3>
+
+        <div class="motor-value" id="motorValue${i}">
+            1500 µs
+        </div>
+
+        <input
+            type="range"
+            id="motorSlider${i}"
+            min="1000"
+            max="2000"
+            value="1500"
+            step="1"
+        >
+
+        <input
+            type="number"
+            id="motorInput${i}"
+            min="1000"
+            max="2000"
+            value="1500"
+        >
+
+        <div class="button-row">
+            <button onclick="applyMotor(${i})">
+                APPLY
+            </button>
+
+            <button class="neutral" onclick="neutralMotor(${i})">
+                NEUTRAL
+            </button>
+        </div>
+    `;
+
+    motorGrid.appendChild(card);
+
+    const slider = document.getElementById(`motorSlider${i}`);
+    const input = document.getElementById(`motorInput${i}`);
+    const display = document.getElementById(`motorValue${i}`);
+
+    slider.addEventListener("input", () => {
+        input.value = slider.value;
+        display.textContent = slider.value + " µs";
+    });
+
+    input.addEventListener("input", () => {
+        const value = Number(input.value);
+
+        if (Number.isInteger(value) && value >= 1000 && value <= 2000) {
+            slider.value = value;
+            display.textContent = value + " µs";
+        }
+    });
+}
+
+
+async function applyMotor(channel) {
+
+    const pulse = Number(
+        document.getElementById(`motorInput${channel}`).value
+    );
+
+    if (!Number.isInteger(pulse) || pulse < 1000 || pulse > 2000) {
+        document.getElementById("motorMessage").textContent =
+            "Invalid PWM value.";
+        return;
+    }
+
+    try {
+
+        const response = await fetch("/api/motor", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                channel: channel,
+                pulse: pulse
+            })
+        });
+
+        const result = await response.json();
+
+        document.getElementById("motorMessage").textContent =
+            result.success
+                ? `Motor ${channel + 1}: ${pulse} µs command sent.`
+                : `Motor error: ${result.message}`;
+
+    } catch (error) {
+
+        document.getElementById("motorMessage").textContent =
+            "Motor connection error: " + error.message;
     }
 }
 
-data_lock = threading.Lock()
 
-# =====================================================
-# ARDUINO SERIAL CONNECTION
-# =====================================================
+async function neutralMotor(channel) {
 
-arduino = None
-serial_lock = threading.Lock()
+    if (!confirm(`Set Motor ${channel + 1} to neutral?`)) return;
 
+    try {
 
-def connect_arduino():
+        const response = await fetch("/api/motor/neutral", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ channel: channel })
+        });
 
-    global arduino
+        const result = await response.json();
 
-    with serial_lock:
+        if (result.success) {
 
-        if arduino is not None and arduino.is_open:
-            return True
+            document.getElementById(`motorSlider${channel}`).value = 1500;
+            document.getElementById(`motorInput${channel}`).value = 1500;
+            document.getElementById(`motorValue${channel}`).textContent = "1500 µs";
 
-        try:
-
-            arduino = serial.Serial(
-                ARDUINO_PORT,
-                ARDUINO_BAUD,
-                timeout=0.2,
-                write_timeout=1
-            )
-
-            # Arduino UNO resets when serial opens.
-            time.sleep(2)
-
-            arduino.reset_input_buffer()
-
-            print("Arduino connected:", ARDUINO_PORT)
-
-            return True
-
-        except Exception as error:
-
-            print("Arduino connection error:", error)
-            arduino = None
-
-            return False
-
-
-def send_arduino_command(command):
-
-    global arduino
-
-    with serial_lock:
-
-        try:
-
-            if arduino is None or not arduino.is_open:
-
-                arduino = serial.Serial(
-                    ARDUINO_PORT,
-                    ARDUINO_BAUD,
-                    timeout=0.2,
-                    write_timeout=1
-                )
-
-                time.sleep(2)
-                arduino.reset_input_buffer()
-
-                print("Arduino reconnected.")
-
-            arduino.write((command + "\n").encode("utf-8"))
-            arduino.flush()
-
-            print("Arduino command:", command)
-
-            return True, "Command sent"
-
-        except Exception as error:
-
-            print("Arduino serial error:", error)
-
-            if arduino is not None:
-                try:
-                    arduino.close()
-                except Exception:
-                    pass
-
-            arduino = None
-
-            return False, str(error)
-
-
-# =====================================================
-# WEB ROUTES
-# =====================================================
-
-@app.route("/")
-def dashboard():
-
-    return send_file(
-        app.root_path + "/index.html",
-        mimetype="text/html"
-    )
-
-
-@app.route("/api/data")
-def api_data():
-
-    with data_lock:
-        return jsonify(sensor_data)
-
-
-# =====================================================
-# MOTOR API
-# =====================================================
-
-@app.route("/api/motors", methods=["GET"])
-def motor_status():
-
-    connected = (
-        arduino is not None
-        and arduino.is_open
-    )
-
-    return jsonify({
-        "connected": connected,
-        "port": ARDUINO_PORT,
-        "baud": ARDUINO_BAUD
-    })
-
-
-@app.route("/api/motor", methods=["POST"])
-def control_motor():
-
-    data = request.get_json(silent=True) or {}
-
-    try:
-        channel = int(data.get("channel"))
-        pulse = int(data.get("pulse"))
-    except (TypeError, ValueError):
-        return jsonify({
-            "success": False,
-            "message": "Channel and pulse must be integers."
-        }), 400
-
-    # Web dashboard controls only four motors.
-    if channel < 0 or channel > 3:
-        return jsonify({
-            "success": False,
-            "message": "Motor channel must be between 0 and 3."
-        }), 400
-
-    if pulse < 1000 or pulse > 2000:
-        return jsonify({
-            "success": False,
-            "message": "Pulse must be between 1000 and 2000 microseconds."
-        }), 400
-
-    command = f"M {channel} {pulse}"
-
-    success, message = send_arduino_command(command)
-
-    return jsonify({
-        "success": success,
-        "channel": channel,
-        "pulse": pulse,
-        "message": message
-    }), (200 if success else 503)
-
-
-@app.route("/api/motors/neutral", methods=["POST"])
-def neutral_all_motors():
-
-    success, message = send_arduino_command("ALL 1500")
-
-    return jsonify({
-        "success": success,
-        "message": message,
-        "pulse": 1500
-    }), (200 if success else 503)
-
-
-@app.route("/api/motor/neutral", methods=["POST"])
-def neutral_one_motor():
-
-    data = request.get_json(silent=True) or {}
-
-    try:
-        channel = int(data.get("channel"))
-    except (TypeError, ValueError):
-        return jsonify({
-            "success": False,
-            "message": "A valid channel is required."
-        }), 400
-
-    if channel < 0 or channel > 3:
-        return jsonify({
-            "success": False,
-            "message": "Motor channel must be between 0 and 3."
-        }), 400
-
-    success, message = send_arduino_command(
-        f"M {channel} 1500"
-    )
-
-    return jsonify({
-        "success": success,
-        "channel": channel,
-        "pulse": 1500,
-        "message": message
-    }), (200 if success else 503)
-
-
-# =====================================================
-# SENSOR FUNCTIONS
-# =====================================================
-
-def safe_vector(vector):
-
-    if vector is None:
-        return None
-
-    return [
-        round(float(value), 3) if value is not None else None
-        for value in vector
-    ]
-
-
-def read_sensor(label, address, sensor):
-
-    try:
-
-        return {
-            "name": label,
-            "address": f"0x{address:02X}",
-            "temperature": sensor.temperature,
-            "euler": safe_vector(sensor.euler),
-            "quaternion": safe_vector(sensor.quaternion),
-            "acceleration": safe_vector(sensor.acceleration),
-            "linear_acceleration": safe_vector(sensor.linear_acceleration),
-            "gravity": safe_vector(sensor.gravity),
-            "gyro": safe_vector(sensor.gyro),
-            "magnetic": safe_vector(sensor.magnetic),
-            "calibration": list(sensor.calibration_status),
-            "error": None
         }
 
-    except Exception as error:
+        document.getElementById("motorMessage").textContent =
+            result.success
+                ? `Motor ${channel + 1}: neutral command sent.`
+                : result.message;
 
-        return {
-            "name": label,
-            "address": f"0x{address:02X}",
-            "error": str(error)
+    } catch (error) {
+
+        document.getElementById("motorMessage").textContent =
+            "Motor connection error: " + error.message;
+    }
+}
+
+
+async function neutralAllMotors() {
+
+    if (!confirm("Send neutral command to all four motors?")) return;
+
+    try {
+
+        const response = await fetch("/api/motors/neutral", {
+            method: "POST"
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+
+            for (let i = 0; i < 4; i++) {
+
+                document.getElementById(`motorSlider${i}`).value = 1500;
+                document.getElementById(`motorInput${i}`).value = 1500;
+                document.getElementById(`motorValue${i}`).textContent = "1500 µs";
+            }
         }
 
+        document.getElementById("motorMessage").textContent =
+            result.success
+                ? "All motors: neutral command sent."
+                : result.message;
 
-# =====================================================
-# ROBOT STABILITY CALCULATION
-# =====================================================
+    } catch (error) {
 
-def calculate_stability(readings):
+        document.getElementById("motorMessage").textContent =
+            "Motor connection error: " + error.message;
+    }
+}
 
-    valid_tilts = []
 
-    for sensor in readings:
+// ======================================
+// ARDUINO STATUS
+// ======================================
 
-        if sensor.get("error"):
-            continue
+async function updateArduinoStatus() {
 
-        euler = sensor.get("euler")
+    try {
 
-        if not euler or len(euler) < 3:
-            continue
+        const response = await fetch("/api/motors");
+        const data = await response.json();
 
-        roll = euler[1]
-        pitch = euler[2]
+        const element = document.getElementById("arduinoStatus");
 
-        if roll is not None:
-            valid_tilts.append(abs(roll))
+        element.textContent = data.connected
+            ? "Serial port open: " + data.port
+            : "Arduino disconnected";
 
-        if pitch is not None:
-            valid_tilts.append(abs(pitch))
+        element.className = data.connected
+            ? "status good"
+            : "status bad";
 
-    if not valid_tilts:
+    } catch {
 
-        return {
-            "status": "UNAVAILABLE",
-            "tilt": None
+        document.getElementById("arduinoStatus").textContent =
+            "Connection unavailable";
+    }
+}
+
+
+// ======================================
+// RASPBERRY PI HEALTH
+// ======================================
+
+function setBar(id, value) {
+
+    const bar = document.getElementById(id);
+
+    const percentage = Math.max(0, Math.min(100, Number(value) || 0));
+
+    bar.style.width = percentage + "%";
+}
+
+
+function formatUptime(seconds) {
+
+    seconds = Math.max(0, Math.floor(seconds));
+
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+
+    return `${days}d ${hours}h ${minutes}m`;
+}
+
+
+async function updatePiHealth() {
+
+    try {
+
+        const response = await fetch("/api/pi-health", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Health API returned " + response.status);
         }
 
-    maximum_tilt = round(max(valid_tilts), 2)
+        const data = await response.json();
 
-    if maximum_tilt <= STABLE_LIMIT:
-        status = "STABLE"
+        document.getElementById("cpuUsage").textContent =
+            Number(data.cpu_usage).toFixed(1) + "%";
 
-    elif maximum_tilt <= WARNING_LIMIT:
-        status = "WARNING"
+        setBar("cpuBar", data.cpu_usage);
 
-    else:
-        status = "UNSTABLE"
+        document.getElementById("cpuTemp").textContent =
+            data.cpu_temperature == null
+                ? "Unavailable"
+                : Number(data.cpu_temperature).toFixed(1) + " °C";
 
-    return {
-        "status": status,
-        "tilt": maximum_tilt
+        document.getElementById("ramUsage").textContent =
+            Number(data.ram_usage).toFixed(1) + "%";
+
+        document.getElementById("ramDetails").textContent =
+            `${data.ram_used_mb} / ${data.ram_total_mb} MB`;
+
+        setBar("ramBar", data.ram_usage);
+
+        document.getElementById("diskUsage").textContent =
+            Number(data.disk_usage).toFixed(1) + "%";
+
+        document.getElementById("diskDetails").textContent =
+            `${data.disk_used_gb} / ${data.disk_total_gb} GB`;
+
+        setBar("diskBar", data.disk_usage);
+
+        document.getElementById("hostname").textContent =
+            data.hostname || "--";
+
+        document.getElementById("ipAddresses").textContent =
+            Array.isArray(data.ip_addresses)
+                ? data.ip_addresses.join(", ")
+                : "--";
+
+        document.getElementById("uptime").textContent =
+            formatUptime(data.uptime_seconds);
+
+        document.getElementById("healthUpdated").textContent =
+            "Last updated: " + new Date().toLocaleTimeString();
+
+    } catch (error) {
+
+        document.getElementById("healthUpdated").textContent =
+            "Health data unavailable: " + error.message;
+    }
+}
+
+
+// ======================================
+// SENSOR DATA
+// ======================================
+
+function displayVector(value) {
+
+    if (!value) return "--";
+
+    return value.map(v =>
+        v === null ? "--" : Number(v).toFixed(2)
+    ).join(", ");
+}
+
+
+function sensorCard(sensor) {
+
+    if (sensor.error) {
+
+        return `
+            <div class="card">
+                <h3>${sensor.name}</h3>
+                <span class="status bad">Sensor error</span>
+                <p class="muted">${sensor.error}</p>
+            </div>
+        `;
     }
 
+    return `
+        <div class="card">
 
-# =====================================================
-# SENSOR WORKER
-# =====================================================
+            <h3>${sensor.name}</h3>
 
-def sensor_worker():
+            <p class="muted">I2C Address: ${sensor.address}</p>
 
-    i2c = board.I2C()
-    logger = None
+            <div class="sensor-row">
 
-    try:
+                <div class="sensor-data">
+                    Temperature
+                    <p>${sensor.temperature ?? "--"} °C</p>
+                </div>
 
-        sensor1 = adafruit_bno055.BNO055_I2C(
-            i2c, address=0x28
-        )
+                <div class="sensor-data">
+                    Euler
+                    <p>${displayVector(sensor.euler)}</p>
+                </div>
 
-        sensor2 = adafruit_bno055.BNO055_I2C(
-            i2c, address=0x29
-        )
+                <div class="sensor-data">
+                    Quaternion
+                    <p>${displayVector(sensor.quaternion)}</p>
+                </div>
 
-        sensors = [
-            ("BNO055 #1", 0x28, sensor1),
-            ("BNO055 #2", 0x29, sensor2)
-        ]
+                <div class="sensor-data">
+                    Acceleration
+                    <p>${displayVector(sensor.acceleration)}</p>
+                </div>
 
-        logger = BNO055CSVLogger()
+                <div class="sensor-data">
+                    Linear Acceleration
+                    <p>${displayVector(sensor.linear_acceleration)}</p>
+                </div>
 
-        print("Dual BNO055 monitoring started.")
+                <div class="sensor-data">
+                    Gravity
+                    <p>${displayVector(sensor.gravity)}</p>
+                </div>
 
-        while True:
+                <div class="sensor-data">
+                    Gyroscope
+                    <p>${displayVector(sensor.gyro)}</p>
+                </div>
 
-            readings = []
-            timestamp = logger.timestamp_utc()
+                <div class="sensor-data">
+                    Magnetic
+                    <p>${displayVector(sensor.magnetic)}</p>
+                </div>
 
-            for label, address, sensor in sensors:
+                <div class="sensor-data">
+                    Calibration
+                    <p>${sensor.calibration ?? "--"}</p>
+                </div>
 
-                reading = read_sensor(
-                    label, address, sensor
-                )
+            </div>
 
-                readings.append(reading)
-
-                try:
-
-                    logger.write_sensor(
-                        timestamp, label, address, sensor
-                    )
-
-                except Exception as error:
-
-                    print(f"CSV logging error ({label}): {error}")
-
-            stability = calculate_stability(readings)
-
-            with data_lock:
-
-                sensor_data["sensors"] = readings
-                sensor_data["stability"] = stability
-
-                sensor_data["updated"] = datetime.now(
-                    timezone.utc
-                ).isoformat(timespec="seconds")
-
-                sensor_data["status"] = "Running"
-
-            logger.flush()
-
-            time.sleep(0.5)
-
-    except Exception as error:
-
-        with data_lock:
-
-            sensor_data["status"] = f"Sensor error: {error}"
-
-            sensor_data["stability"] = {
-                "status": "UNAVAILABLE",
-                "tilt": None
-            }
-
-        print(f"Sensor worker error: {error}")
-
-    finally:
-
-        if logger is not None:
-            logger.close()
-
-        i2c.deinit()
+        </div>
+    `;
+}
 
 
-# =====================================================
-# START APPLICATION
-# =====================================================
+async function updateSensors() {
 
-if __name__ == "__main__":
+    try {
 
-    worker = threading.Thread(
-        target=sensor_worker,
-        daemon=True
-    )
+        const response = await fetch("/api/data", {
+            cache: "no-store"
+        });
 
-    worker.start()
+        if (!response.ok) {
+            throw new Error("Sensor API returned " + response.status);
+        }
 
-    # Try Arduino connection without stopping sensor monitoring.
-    connect_arduino()
+        const data = await response.json();
 
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=False,
-        use_reloader=False
-    )
+        document.getElementById("serverStatus").textContent =
+            data.status;
+
+        document.getElementById("serverStatus").className =
+            data.status === "Running"
+                ? "status good"
+                : "status warning";
+
+        document.getElementById("sensorGrid").innerHTML =
+            data.sensors.map(sensorCard).join("");
+
+        const stability = data.stability || {};
+
+        const statusElement =
+            document.getElementById("stabilityStatus");
+
+        statusElement.textContent =
+            stability.status || "WAITING";
+
+        statusElement.className =
+            "value " +
+            (stability.status === "STABLE"
+                ? "good"
+                : stability.status === "WARNING"
+                    ? "warning"
+                    : stability.status === "UNSTABLE"
+                        ? "bad"
+                        : "");
+
+        document.getElementById("stabilityTilt").textContent =
+            stability.tilt == null
+                ? "-- °"
+                : stability.tilt + " °";
+
+    } catch (error) {
+
+        document.getElementById("serverStatus").textContent =
+            "Server unavailable";
+
+        document.getElementById("serverStatus").className =
+            "status bad";
+    }
+}
+
+
+// ======================================
+// AUTOMATIC REFRESH
+// ======================================
+
+async function updateDashboard() {
+
+    await Promise.all([
+        updatePiHealth(),
+        updateSensors(),
+        updateArduinoStatus()
+    ]);
+}
+
+updateDashboard();
+
+setInterval(updateDashboard, 2000);
+setInterval(updateArduinoStatus, 5000);
+
+</script>
+
+</body>
+</html>
