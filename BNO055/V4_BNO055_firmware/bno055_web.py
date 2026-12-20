@@ -1,12 +1,16 @@
+
 #!/usr/bin/env python3
 
 import time
 import threading
+import socket
+
 from datetime import datetime, timezone
 
 import board
 import adafruit_bno055
 import serial
+import psutil
 
 from flask import Flask, jsonify, send_file, request
 from bno055_csv_logger import BNO055CSVLogger
@@ -65,9 +69,7 @@ def connect_arduino():
                 write_timeout=1
             )
 
-            # Arduino UNO resets when serial opens.
             time.sleep(2)
-
             arduino.reset_input_buffer()
 
             print("Arduino connected:", ARDUINO_PORT)
@@ -147,6 +149,83 @@ def api_data():
 
 
 # =====================================================
+# RASPBERRY PI HEALTH API
+# =====================================================
+
+@app.route("/api/pi-health")
+def pi_health():
+
+    # CPU usage
+    cpu_usage = psutil.cpu_percent(interval=None)
+
+    # RAM information
+    memory = psutil.virtual_memory()
+
+    # Disk information
+    disk = psutil.disk_usage("/")
+
+    # CPU temperature
+    temperature = None
+
+    try:
+
+        with open("/sys/class/thermal/thermal_zone0/temp", "r") as file:
+            temperature = int(file.read().strip()) / 1000
+
+    except (OSError, ValueError):
+
+        try:
+
+            temps = psutil.sensors_temperatures()
+
+            for entries in temps.values():
+
+                if entries:
+                    temperature = entries[0].current
+                    break
+
+        except Exception:
+            temperature = None
+
+    # Network IP addresses
+    addresses = []
+
+    for interface_addresses in psutil.net_if_addrs().values():
+
+        for address in interface_addresses:
+
+            if (
+                address.family == socket.AF_INET
+                and not address.address.startswith("127.")
+            ):
+
+                addresses.append(address.address)
+
+    # System uptime
+    uptime_seconds = int(time.time() - psutil.boot_time())
+
+    return jsonify({
+
+        "cpu_usage": cpu_usage,
+        "cpu_temperature": temperature,
+
+        "ram_usage": memory.percent,
+        "ram_used_mb": round(memory.used / (1024 ** 2), 1),
+        "ram_total_mb": round(memory.total / (1024 ** 2), 1),
+
+        "disk_usage": disk.percent,
+        "disk_used_gb": round(disk.used / (1024 ** 3), 2),
+        "disk_total_gb": round(disk.total / (1024 ** 3), 2),
+
+        "hostname": socket.gethostname(),
+        "ip_addresses": sorted(set(addresses)),
+
+        "uptime_seconds": uptime_seconds
+
+    })
+
+
+# =====================================================
 # MOTOR API
 # =====================================================
 
@@ -173,20 +252,23 @@ def control_motor():
     try:
         channel = int(data.get("channel"))
         pulse = int(data.get("pulse"))
+
     except (TypeError, ValueError):
+
         return jsonify({
             "success": False,
             "message": "Channel and pulse must be integers."
         }), 400
 
-    # Web dashboard controls only four motors.
     if channel < 0 or channel > 3:
+
         return jsonify({
             "success": False,
             "message": "Motor channel must be between 0 and 3."
         }), 400
 
     if pulse < 1000 or pulse > 2000:
+
         return jsonify({
             "success": False,
             "message": "Pulse must be between 1000 and 2000 microseconds."
@@ -223,16 +305,19 @@ def neutral_one_motor():
 
     try:
         channel = int(data.get("channel"))
+
     except (TypeError, ValueError):
+
         return jsonify({
             "success": False,
             "message": "A valid channel is required."
         }), 400
 
     if channel < 0 or channel > 3:
+
         return jsonify({
             "success": False,
-            "message": "Motor channel must be between 0 and 3."
+            "message": "Channel must be between 0 and 3."
         }), 400
 
     success, message = send_arduino_command(
