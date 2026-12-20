@@ -9,25 +9,37 @@ import board
 import adafruit_bno055
 
 from flask import Flask, jsonify, send_file
-
 from bno055_csv_logger import BNO055CSVLogger
 
 app = Flask(__name__)
 
+# Stability thresholds in degrees
+STABLE_LIMIT = 10
+WARNING_LIMIT = 20
+
 sensor_data = {
     "status": "Starting",
     "updated": None,
-    "sensors": []
+    "sensors": [],
+    "stability": {
+        "status": "WAITING",
+        "tilt": None
+    }
 }
 
 data_lock = threading.Lock()
 
 
-# ---------------- WEB ROUTES ----------------
+# =====================================================
+# WEB ROUTES
+# =====================================================
 
 @app.route("/")
 def dashboard():
-    return send_file("index.html")
+    return send_file(
+        app.root_path + "/index.html",
+        mimetype="text/html"
+    )
 
 
 @app.route("/api/data")
@@ -36,7 +48,9 @@ def api_data():
         return jsonify(sensor_data)
 
 
-# ---------------- SENSOR FUNCTIONS ----------------
+# =====================================================
+# SENSOR FUNCTIONS
+# =====================================================
 
 def safe_vector(vector):
     if vector is None:
@@ -49,6 +63,7 @@ def safe_vector(vector):
 
 
 def read_sensor(label, address, sensor):
+
     try:
         return {
             "name": label,
@@ -66,6 +81,7 @@ def read_sensor(label, address, sensor):
         }
 
     except Exception as error:
+
         return {
             "name": label,
             "address": f"0x{address:02X}",
@@ -73,7 +89,59 @@ def read_sensor(label, address, sensor):
         }
 
 
-# ---------------- SENSOR WORKER ----------------
+# =====================================================
+# ROBOT STABILITY CALCULATION
+# =====================================================
+
+def calculate_stability(readings):
+
+    valid_tilts = []
+
+    for sensor in readings:
+
+        if sensor.get("error"):
+            continue
+
+        euler = sensor.get("euler")
+
+        if not euler or len(euler) < 3:
+            continue
+
+        roll = euler[1]
+        pitch = euler[2]
+
+        if roll is not None:
+            valid_tilts.append(abs(roll))
+
+        if pitch is not None:
+            valid_tilts.append(abs(pitch))
+
+    if not valid_tilts:
+        return {
+            "status": "UNAVAILABLE",
+            "tilt": None
+        }
+
+    maximum_tilt = round(max(valid_tilts), 2)
+
+    if maximum_tilt <= STABLE_LIMIT:
+        status = "STABLE"
+
+    elif maximum_tilt <= WARNING_LIMIT:
+        status = "WARNING"
+
+    else:
+        status = "UNSTABLE"
+
+    return {
+        "status": status,
+        "tilt": maximum_tilt
+    }
+
+
+# =====================================================
+# SENSOR WORKER
+# =====================================================
 
 def sensor_worker():
 
@@ -81,6 +149,7 @@ def sensor_worker():
     logger = None
 
     try:
+
         sensor1 = adafruit_bno055.BNO055_I2C(
             i2c, address=0x28
         )
@@ -118,20 +187,32 @@ def sensor_worker():
                 except Exception as error:
                     print(f"CSV logging error ({label}): {error}")
 
+            stability = calculate_stability(readings)
+
             with data_lock:
+
                 sensor_data["sensors"] = readings
+
+                sensor_data["stability"] = stability
+
                 sensor_data["updated"] = datetime.now(
                     timezone.utc
                 ).isoformat(timespec="seconds")
+
                 sensor_data["status"] = "Running"
 
             logger.flush()
+
             time.sleep(0.5)
 
     except Exception as error:
 
         with data_lock:
             sensor_data["status"] = f"Sensor error: {error}"
+            sensor_data["stability"] = {
+                "status": "UNAVAILABLE",
+                "tilt": None
+            }
 
         print(f"Sensor worker error: {error}")
 
@@ -143,7 +224,9 @@ def sensor_worker():
         i2c.deinit()
 
 
-# ---------------- START APPLICATION ----------------
+# =====================================================
+# START APPLICATION
+# =====================================================
 
 if __name__ == "__main__":
 
