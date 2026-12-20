@@ -1,1 +1,253 @@
 
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>BNO055 Robot Dashboard</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101827;
+    color: #f1f5f9;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 25px;
+}
+
+header h1 {
+    font-size: 26px;
+}
+
+#status {
+    color: #38d996;
+    font-weight: bold;
+}
+
+#updated {
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 18px;
+    max-width: 1100px;
+    margin: auto;
+}
+
+.card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 20px;
+}
+
+.card h2 {
+    color: #60a5fa;
+}
+
+.section {
+    border-top: 1px solid #334155;
+    padding-top: 12px;
+    margin-top: 15px;
+}
+
+.section h3 {
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.value {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 12px 0;
+    font-size: 14px;
+}
+
+.value span:last-child {
+    text-align: right;
+    overflow-wrap: anywhere;
+    color: #38d996;
+}
+
+.error {
+    color: #fb7185;
+}
+
+footer {
+    text-align: center;
+    margin: 30px;
+    color: #94a3b8;
+    font-size: 12px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🤖 BNO055 Robot Dashboard</h1>
+    <div id="status">Connecting...</div>
+    <p id="updated">Waiting for sensor data...</p>
+</header>
+
+<main>
+    <div class="grid" id="sensorGrid"></div>
+</main>
+
+<footer>
+    Raspberry Pi | Dual BNO055 Monitoring System
+</footer>
+
+<script>
+
+function formatVector(values) {
+
+    if (!values) return "Unavailable";
+
+    return values.map(value =>
+        value === null ? "N/A" : Number(value).toFixed(3)
+    ).join(", ");
+
+}
+
+
+function displayValue(name, value, unit = "") {
+
+    if (value === null || value === undefined) {
+        value = "N/A";
+    }
+
+    return `
+        <div class="value">
+            <span>${name}</span>
+            <span>${value}${unit}</span>
+        </div>
+    `;
+
+}
+
+
+function sensorCard(sensor) {
+
+    if (sensor.error) {
+        return `
+            <div class="card">
+                <h2>${sensor.name}</h2>
+                <p class="error">${sensor.error}</p>
+            </div>
+        `;
+    }
+
+    const e = sensor.euler || [];
+    const c = sensor.calibration || [];
+
+    return `
+        <div class="card">
+
+            <h2>${sensor.name}</h2>
+            <p>Address: ${sensor.address}</p>
+
+            <div class="section">
+                <h3>ORIENTATION</h3>
+                ${displayValue("Heading", e[0], " °")}
+                ${displayValue("Roll", e[1], " °")}
+                ${displayValue("Pitch", e[2], " °")}
+            </div>
+
+            <div class="section">
+                <h3>TEMPERATURE</h3>
+                ${displayValue("Temperature", sensor.temperature, " °C")}
+            </div>
+
+            <div class="section">
+                <h3>ACCELERATION (m/s²)</h3>
+                ${displayValue("Acceleration", formatVector(sensor.acceleration))}
+                ${displayValue("Linear acceleration", formatVector(sensor.linear_acceleration))}
+                ${displayValue("Gravity", formatVector(sensor.gravity))}
+            </div>
+
+            <div class="section">
+                <h3>GYROSCOPE (degrees/s)</h3>
+                ${displayValue("Gyroscope", formatVector(sensor.gyro))}
+            </div>
+
+            <div class="section">
+                <h3>MAGNETOMETER (µT)</h3>
+                ${displayValue("Magnetometer", formatVector(sensor.magnetic))}
+            </div>
+
+            <div class="section">
+                <h3>QUATERNION</h3>
+                ${displayValue("W, X, Y, Z", formatVector(sensor.quaternion))}
+            </div>
+
+            <div class="section">
+                <h3>CALIBRATION (0–3)</h3>
+                ${displayValue("System", c[0])}
+                ${displayValue("Gyroscope", c[1])}
+                ${displayValue("Accelerometer", c[2])}
+                ${displayValue("Magnetometer", c[3])}
+            </div>
+
+        </div>
+    `;
+}
+
+
+async function updateDashboard() {
+
+    try {
+
+        const response = await fetch("/api/data");
+
+        if (!response.ok) {
+            throw new Error("Server error");
+        }
+
+        const data = await response.json();
+
+        document.getElementById("status").textContent =
+            "● " + data.status;
+
+        document.getElementById("updated").textContent =
+            "Last update: " + (data.updated || "Waiting");
+
+        document.getElementById("sensorGrid").innerHTML =
+            data.sensors.map(sensorCard).join("");
+
+    }
+
+    catch (error) {
+
+        document.getElementById("status").textContent =
+            "● Connection lost";
+
+    }
+
+}
+
+updateDashboard();
+
+setInterval(updateDashboard, 1000);
+
+</script>
+
+</body>
+</html>
