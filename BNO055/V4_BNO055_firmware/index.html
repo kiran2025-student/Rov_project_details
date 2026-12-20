@@ -9,7 +9,6 @@
 <title>ROV Control and Monitoring Dashboard</title>
 
 <style>
-
 * {
     box-sizing: border-box;
 }
@@ -35,12 +34,10 @@ header h1 {
     color: #38d996;
 }
 
-#updated {
+#updated, .muted {
     color: #94a3b8;
     font-size: 13px;
 }
-
-/* COMMON PANELS */
 
 .panel {
     max-width: 1100px;
@@ -55,6 +52,57 @@ header h1 {
     margin-top: 0;
     text-align: center;
     color: #cbd5e1;
+}
+
+/* PI HEALTH */
+
+.health-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 15px;
+}
+
+.health-card {
+    background: #101827;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 18px;
+}
+
+.health-card h3 {
+    color: #94a3b8;
+    font-size: 14px;
+    margin-top: 0;
+}
+
+.health-value {
+    color: #38d996;
+    font-size: 25px;
+    font-weight: bold;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.health-bar {
+    width: 100%;
+    height: 8px;
+    background: #334155;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.health-fill {
+    height: 100%;
+    width: 0%;
+    background: #38bdf8;
+    transition: width 0.4s;
+}
+
+.health-info {
+    margin-top: 18px;
+    background: #101827;
+    border-radius: 10px;
+    padding: 15px;
 }
 
 /* STABILITY */
@@ -262,7 +310,6 @@ footer {
         padding: 15px;
     }
 }
-
 </style>
 </head>
 
@@ -279,7 +326,81 @@ footer {
 </header>
 
 
+<!-- ===================================== -->
+<!-- RASPBERRY PI HEALTH -->
+<!-- ===================================== -->
+
+<div class="panel">
+
+    <h2>RASPBERRY PI SYSTEM HEALTH</h2>
+
+    <div class="health-grid">
+
+        <div class="health-card">
+            <h3>CPU USAGE</h3>
+            <div class="health-value" id="cpuUsage">--%</div>
+            <div class="health-bar">
+                <div class="health-fill" id="cpuBar"></div>
+            </div>
+        </div>
+
+        <div class="health-card">
+            <h3>CPU TEMPERATURE</h3>
+            <div class="health-value" id="cpuTemp">-- °C</div>
+            <p class="muted">Processor temperature</p>
+        </div>
+
+        <div class="health-card">
+            <h3>RAM USAGE</h3>
+            <div class="health-value" id="ramUsage">--%</div>
+            <p class="muted" id="ramDetails">-- / -- MB</p>
+            <div class="health-bar">
+                <div class="health-fill" id="ramBar"></div>
+            </div>
+        </div>
+
+        <div class="health-card">
+            <h3>STORAGE USAGE</h3>
+            <div class="health-value" id="diskUsage">--%</div>
+            <p class="muted" id="diskDetails">-- / -- GB</p>
+            <div class="health-bar">
+                <div class="health-fill" id="diskBar"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="health-info">
+
+        <h3>SYSTEM INFORMATION</h3>
+
+        <div class="value">
+            <span>Hostname</span>
+            <span id="hostname">--</span>
+        </div>
+
+        <div class="value">
+            <span>IP Addresses</span>
+            <span id="ipAddresses">--</span>
+        </div>
+
+        <div class="value">
+            <span>System Uptime</span>
+            <span id="uptime">--</span>
+        </div>
+
+        <p class="muted" id="healthUpdated">
+            Waiting for health data...
+        </p>
+
+    </div>
+
+</div>
+
+
+<!-- ===================================== -->
 <!-- ROBOT STABILITY -->
+<!-- ===================================== -->
 
 <div class="panel stability-panel">
 
@@ -298,7 +419,9 @@ footer {
 </div>
 
 
+<!-- ===================================== -->
 <!-- MOTOR CONTROL -->
+<!-- ===================================== -->
 
 <div class="panel">
 
@@ -322,14 +445,16 @@ footer {
 
     <p style="text-align:center;color:#94a3b8;font-size:12px;">
         ESC pulse width: 1000–2000 µs.
-        1500 µs is the neutral command.
+        1500 µs is the configured neutral command.
         Neutral is not a physical emergency power cutoff.
     </p>
 
 </div>
 
 
+<!-- ===================================== -->
 <!-- SENSOR DATA -->
+<!-- ===================================== -->
 
 <main>
 
@@ -434,10 +559,16 @@ function updatePulseInput(channel) {
 
     if (value === "") return;
 
-    document.getElementById("slider" + channel).value = value;
+    const number = Number(value);
 
-    document.getElementById("display" + channel).textContent =
-        value + " µs";
+    if (Number.isInteger(number) && number >= 1000 && number <= 2000) {
+
+        document.getElementById("slider" + channel).value = value;
+
+        document.getElementById("display" + channel).textContent =
+            value + " µs";
+
+    }
 
 }
 
@@ -456,7 +587,11 @@ async function applyMotor(channel) {
     if (!Number.isInteger(pulse) ||
         pulse < 1000 || pulse > 2000) {
 
-        showMotorMessage("Enter a pulse between 1000 and 2000 µs.", true);
+        showMotorMessage(
+            "Enter a pulse between 1000 and 2000 µs.",
+            true
+        );
+
         return;
     }
 
@@ -636,7 +771,7 @@ async function checkArduino() {
         if (data.connected) {
 
             element.textContent =
-                "● Arduino Connected (" + data.port + ")";
+                "● Serial port open: " + data.port;
 
             element.className = "stable";
 
@@ -674,6 +809,98 @@ function showMotorMessage(message, error) {
     element.textContent = message;
 
     element.style.color = error ? "#fb7185" : "#38d996";
+
+}
+
+
+// =====================================================
+// RASPBERRY PI HEALTH
+// =====================================================
+
+function setHealthBar(id, value) {
+
+    const percentage = Math.max(0, Math.min(100, Number(value) || 0));
+
+    document.getElementById(id).style.width = percentage + "%";
+
+}
+
+
+function formatUptime(seconds) {
+
+    seconds = Math.max(0, Math.floor(seconds));
+
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+
+    return `${days}d ${hours}h ${minutes}m`;
+
+}
+
+
+async function updatePiHealth() {
+
+    try {
+
+        const response = await fetch("/api/pi-health", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Health API returned " + response.status);
+        }
+
+        const data = await response.json();
+
+        document.getElementById("cpuUsage").textContent =
+            Number(data.cpu_usage).toFixed(1) + "%";
+
+        setHealthBar("cpuBar", data.cpu_usage);
+
+        document.getElementById("cpuTemp").textContent =
+            data.cpu_temperature == null
+                ? "Unavailable"
+                : Number(data.cpu_temperature).toFixed(1) + " °C";
+
+        document.getElementById("ramUsage").textContent =
+            Number(data.ram_usage).toFixed(1) + "%";
+
+        document.getElementById("ramDetails").textContent =
+            `${data.ram_used_mb} / ${data.ram_total_mb} MB`;
+
+        setHealthBar("ramBar", data.ram_usage);
+
+        document.getElementById("diskUsage").textContent =
+            Number(data.disk_usage).toFixed(1) + "%";
+
+        document.getElementById("diskDetails").textContent =
+            `${data.disk_used_gb} / ${data.disk_total_gb} GB`;
+
+        setHealthBar("diskBar", data.disk_usage);
+
+        document.getElementById("hostname").textContent =
+            data.hostname || "--";
+
+        document.getElementById("ipAddresses").textContent =
+            Array.isArray(data.ip_addresses)
+                ? data.ip_addresses.join(", ")
+                : "--";
+
+        document.getElementById("uptime").textContent =
+            formatUptime(data.uptime_seconds);
+
+        document.getElementById("healthUpdated").textContent =
+            "Last updated: " + new Date().toLocaleTimeString();
+
+    }
+
+    catch (error) {
+
+        document.getElementById("healthUpdated").textContent =
+            "Health API unavailable: " + error.message;
+
+    }
 
 }
 
@@ -866,7 +1093,9 @@ async function updateDashboard() {
 
     try {
 
-        const response = await fetch("/api/data");
+        const response = await fetch("/api/data", {
+            cache: "no-store"
+        });
 
         if (!response.ok) {
             throw new Error("Server error");
@@ -904,9 +1133,11 @@ async function updateDashboard() {
 createMotorCards();
 
 updateDashboard();
+updatePiHealth();
 checkArduino();
 
 setInterval(updateDashboard, 1000);
+setInterval(updatePiHealth, 2000);
 setInterval(checkArduino, 5000);
 
 </script>
