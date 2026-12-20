@@ -3,14 +3,12 @@
 <html lang="en">
 
 <head>
-
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>Robot Stability Dashboard</title>
+<title>ROV Control and Monitoring Dashboard</title>
 
 <style>
-
 * {
     box-sizing: border-box;
 }
@@ -36,26 +34,81 @@ header h1 {
     color: #38d996;
 }
 
-#updated {
+#updated, .muted {
     color: #94a3b8;
     font-size: 13px;
 }
 
-/* STABILITY PANEL */
-
-.stability-panel {
+.panel {
     max-width: 1100px;
     margin: 0 auto 22px;
     padding: 22px;
     border-radius: 14px;
     background: #1e293b;
     border: 1px solid #334155;
-    text-align: center;
 }
 
-.stability-panel h2 {
+.panel h2 {
     margin-top: 0;
+    text-align: center;
     color: #cbd5e1;
+}
+
+/* PI HEALTH */
+
+.health-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 15px;
+}
+
+.health-card {
+    background: #101827;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 18px;
+}
+
+.health-card h3 {
+    color: #94a3b8;
+    font-size: 14px;
+    margin-top: 0;
+}
+
+.health-value {
+    color: #38d996;
+    font-size: 25px;
+    font-weight: bold;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.health-bar {
+    width: 100%;
+    height: 8px;
+    background: #334155;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.health-fill {
+    height: 100%;
+    width: 0%;
+    background: #38bdf8;
+    transition: width 0.4s;
+}
+
+.health-info {
+    margin-top: 18px;
+    background: #101827;
+    border-radius: 10px;
+    padding: 15px;
+}
+
+/* STABILITY */
+
+.stability-panel {
+    text-align: center;
 }
 
 #stabilityStatus {
@@ -83,6 +136,108 @@ header h1 {
 
 .unavailable {
     color: #94a3b8;
+}
+
+/* MOTOR CONTROL */
+
+#arduinoStatus {
+    text-align: center;
+    margin: 12px 0 20px;
+    font-weight: bold;
+}
+
+.motor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 15px;
+}
+
+.motor-card {
+    background: #101827;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 18px;
+}
+
+.motor-card h3 {
+    color: #60a5fa;
+    margin-top: 0;
+}
+
+.motor-card label {
+    display: block;
+    margin: 15px 0 8px;
+    color: #cbd5e1;
+}
+
+.motor-card input {
+    width: 100%;
+    padding: 11px;
+    border-radius: 7px;
+    border: 1px solid #475569;
+    background: #1e293b;
+    color: white;
+    font-size: 17px;
+}
+
+.motor-card input[type="range"] {
+    padding: 0;
+    accent-color: #38bdf8;
+}
+
+.pulse-display {
+    text-align: center;
+    font-size: 21px;
+    font-weight: bold;
+    color: #38d996;
+    margin: 12px 0;
+}
+
+.button-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 15px;
+}
+
+button {
+    border: none;
+    border-radius: 7px;
+    padding: 11px;
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    flex: 1;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.apply-button {
+    background: #2563eb;
+}
+
+.neutral-button {
+    background: #475569;
+}
+
+.all-neutral-button {
+    display: block;
+    width: 100%;
+    max-width: 400px;
+    margin: 22px auto 0;
+    padding: 15px;
+    background: #dc2626;
+    font-size: 16px;
+}
+
+#motorMessage {
+    text-align: center;
+    margin-top: 15px;
+    color: #38d996;
+    overflow-wrap: anywhere;
 }
 
 /* SENSOR CARDS */
@@ -142,26 +297,112 @@ footer {
     font-size: 12px;
 }
 
+@media(max-width: 500px) {
+    body {
+        padding: 10px;
+    }
+
+    header h1 {
+        font-size: 22px;
+    }
+
+    .panel {
+        padding: 15px;
+    }
+}
 </style>
 </head>
-
 
 <body>
 
 <header>
 
-    <h1>🤖 Robot Monitoring Dashboard</h1>
+    <h1>🤖 ROV Control & Monitoring Dashboard</h1>
 
-    <div id="status">Connecting...</div>
+    <div id="status">Connecting to Raspberry Pi...</div>
 
     <p id="updated">Waiting for sensor data...</p>
 
 </header>
 
 
-<!-- ROBOT STABILITY INDICATOR -->
+<!-- ===================================== -->
+<!-- RASPBERRY PI HEALTH -->
+<!-- ===================================== -->
 
-<div class="stability-panel">
+<div class="panel">
+
+    <h2>RASPBERRY PI SYSTEM HEALTH</h2>
+
+    <div class="health-grid">
+
+        <div class="health-card">
+            <h3>CPU USAGE</h3>
+            <div class="health-value" id="cpuUsage">--%</div>
+            <div class="health-bar">
+                <div class="health-fill" id="cpuBar"></div>
+            </div>
+        </div>
+
+        <div class="health-card">
+            <h3>CPU TEMPERATURE</h3>
+            <div class="health-value" id="cpuTemp">-- °C</div>
+            <p class="muted">Processor temperature</p>
+        </div>
+
+        <div class="health-card">
+            <h3>RAM USAGE</h3>
+            <div class="health-value" id="ramUsage">--%</div>
+            <p class="muted" id="ramDetails">-- / -- MB</p>
+            <div class="health-bar">
+                <div class="health-fill" id="ramBar"></div>
+            </div>
+        </div>
+
+        <div class="health-card">
+            <h3>STORAGE USAGE</h3>
+            <div class="health-value" id="diskUsage">--%</div>
+            <p class="muted" id="diskDetails">-- / -- GB</p>
+            <div class="health-bar">
+                <div class="health-fill" id="diskBar"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="health-info">
+
+        <h3>SYSTEM INFORMATION</h3>
+
+        <div class="value">
+            <span>Hostname</span>
+            <span id="hostname">--</span>
+        </div>
+
+        <div class="value">
+            <span>IP Addresses</span>
+            <span id="ipAddresses">--</span>
+        </div>
+
+        <div class="value">
+            <span>System Uptime</span>
+            <span id="uptime">--</span>
+        </div>
+
+        <p class="muted" id="healthUpdated">
+            Waiting for health data...
+        </p>
+
+    </div>
+
+</div>
+
+
+<!-- ===================================== -->
+<!-- ROBOT STABILITY -->
+<!-- ===================================== -->
+
+<div class="panel stability-panel">
 
     <h2>ROBOT STABILITY</h2>
 
@@ -173,14 +414,47 @@ footer {
         Maximum Tilt: N/A
     </div>
 
-    <p>
-        Stability is estimated using roll and pitch angles.
+    <p>Stability estimated using roll and pitch angles.</p>
+
+</div>
+
+
+<!-- ===================================== -->
+<!-- MOTOR CONTROL -->
+<!-- ===================================== -->
+
+<div class="panel">
+
+    <h2>⚙️ MOTOR CONTROL</h2>
+
+    <div id="arduinoStatus" class="unavailable">
+        Checking Arduino connection...
+    </div>
+
+    <div class="motor-grid" id="motorGrid"></div>
+
+    <button class="all-neutral-button"
+        id="allNeutralButton"
+        onclick="allMotorsNeutral()">
+        ALL MOTORS NEUTRAL (1500 µs)
+    </button>
+
+    <div id="motorMessage">
+        No motor commands sent.
+    </div>
+
+    <p style="text-align:center;color:#94a3b8;font-size:12px;">
+        ESC pulse width: 1000–2000 µs.
+        1500 µs is the configured neutral command.
+        Neutral is not a physical emergency power cutoff.
     </p>
 
 </div>
 
 
+<!-- ===================================== -->
 <!-- SENSOR DATA -->
+<!-- ===================================== -->
 
 <main>
 
@@ -190,15 +464,449 @@ footer {
 
 
 <footer>
-    Raspberry Pi | Dual BNO055 Monitoring System
+    Raspberry Pi | Arduino UNO | PCA9685 | Dual BNO055
 </footer>
 
 
 <script>
 
+// =====================================================
+// MOTOR CONTROL
+// =====================================================
+
+const motorCount = 4;
+
+function createMotorCards() {
+
+    const grid = document.getElementById("motorGrid");
+
+    let html = "";
+
+    for (let i = 0; i < motorCount; i++) {
+
+        html += `
+        <div class="motor-card">
+
+            <h3>Motor ${i + 1}</h3>
+
+            <label>ESC Pulse Width (µs)</label>
+
+            <input
+                type="range"
+                id="slider${i}"
+                min="1000"
+                max="2000"
+                value="1500"
+                oninput="updatePulseDisplay(${i})"
+            >
+
+            <input
+                type="number"
+                id="pulse${i}"
+                min="1000"
+                max="2000"
+                value="1500"
+                oninput="updatePulseInput(${i})"
+            >
+
+            <div class="pulse-display" id="display${i}">
+                1500 µs
+            </div>
+
+            <div class="button-row">
+
+                <button class="apply-button"
+                    onclick="applyMotor(${i})">
+                    APPLY
+                </button>
+
+                <button class="neutral-button"
+                    onclick="neutralMotor(${i})">
+                    NEUTRAL
+                </button>
+
+            </div>
+
+        </div>
+        `;
+
+    }
+
+    grid.innerHTML = html;
+
+}
+
+
+function updatePulseDisplay(channel) {
+
+    const slider = document.getElementById("slider" + channel);
+
+    const value = slider.value;
+
+    document.getElementById("pulse" + channel).value = value;
+
+    document.getElementById("display" + channel).textContent =
+        value + " µs";
+
+}
+
+
+function updatePulseInput(channel) {
+
+    const input = document.getElementById("pulse" + channel);
+
+    const value = input.value;
+
+    if (value === "") return;
+
+    const number = Number(value);
+
+    if (Number.isInteger(number) && number >= 1000 && number <= 2000) {
+
+        document.getElementById("slider" + channel).value = value;
+
+        document.getElementById("display" + channel).textContent =
+            value + " µs";
+
+    }
+
+}
+
 
 // =====================================================
-// FORMAT SENSOR VALUES
+// SEND MOTOR COMMAND
+// =====================================================
+
+async function applyMotor(channel) {
+
+    const pulseInput =
+        document.getElementById("pulse" + channel);
+
+    const pulse = Number(pulseInput.value);
+
+    if (!Number.isInteger(pulse) ||
+        pulse < 1000 || pulse > 2000) {
+
+        showMotorMessage(
+            "Enter a pulse between 1000 and 2000 µs.",
+            true
+        );
+
+        return;
+    }
+
+    await sendMotorCommand(channel, pulse);
+
+}
+
+
+async function sendMotorCommand(channel, pulse) {
+
+    try {
+
+        const response = await fetch("/api/motor", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                channel: channel,
+                pulse: pulse
+            })
+
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Command failed");
+        }
+
+        showMotorMessage(
+            `Motor ${channel + 1}: ${pulse} µs command sent.`,
+            false
+        );
+
+        checkArduino();
+
+    }
+
+    catch (error) {
+
+        showMotorMessage(error.message, true);
+
+    }
+
+}
+
+
+// =====================================================
+// INDIVIDUAL NEUTRAL
+// =====================================================
+
+async function neutralMotor(channel) {
+
+    try {
+
+        const response = await fetch("/api/motor/neutral", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                channel: channel
+            })
+
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Neutral command failed");
+        }
+
+        document.getElementById("slider" + channel).value = 1500;
+        document.getElementById("pulse" + channel).value = 1500;
+        document.getElementById("display" + channel).textContent = "1500 µs";
+
+        showMotorMessage(
+            `Motor ${channel + 1} set to neutral.`,
+            false
+        );
+
+        checkArduino();
+
+    }
+
+    catch (error) {
+
+        showMotorMessage(error.message, true);
+
+    }
+
+}
+
+
+// =====================================================
+// ALL MOTORS NEUTRAL
+// =====================================================
+
+async function allMotorsNeutral() {
+
+    const button = document.getElementById("allNeutralButton");
+
+    if (!confirm("Send 1500 µs neutral command to all motors?")) {
+        return;
+    }
+
+    button.disabled = true;
+
+    try {
+
+        const response = await fetch("/api/motors/neutral", {
+
+            method: "POST"
+
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Neutral command failed");
+        }
+
+        for (let i = 0; i < motorCount; i++) {
+
+            document.getElementById("slider" + i).value = 1500;
+            document.getElementById("pulse" + i).value = 1500;
+            document.getElementById("display" + i).textContent = "1500 µs";
+
+        }
+
+        showMotorMessage("All motors commanded to neutral.", false);
+
+        checkArduino();
+
+    }
+
+    catch (error) {
+
+        showMotorMessage(error.message, true);
+
+    }
+
+    finally {
+
+        button.disabled = false;
+
+    }
+
+}
+
+
+// =====================================================
+// ARDUINO CONNECTION STATUS
+// =====================================================
+
+async function checkArduino() {
+
+    const element = document.getElementById("arduinoStatus");
+
+    try {
+
+        const response = await fetch("/api/motors");
+
+        if (!response.ok) {
+            throw new Error("Status unavailable");
+        }
+
+        const data = await response.json();
+
+        if (data.connected) {
+
+            element.textContent =
+                "● Serial port open: " + data.port;
+
+            element.className = "stable";
+
+        }
+
+        else {
+
+            element.textContent = "● Arduino Disconnected";
+
+            element.className = "unstable";
+
+        }
+
+    }
+
+    catch (error) {
+
+        element.textContent = "● Arduino Status Unavailable";
+
+        element.className = "unstable";
+
+    }
+
+}
+
+
+// =====================================================
+// MOTOR MESSAGE
+// =====================================================
+
+function showMotorMessage(message, error) {
+
+    const element = document.getElementById("motorMessage");
+
+    element.textContent = message;
+
+    element.style.color = error ? "#fb7185" : "#38d996";
+
+}
+
+
+// =====================================================
+// RASPBERRY PI HEALTH
+// =====================================================
+
+function setHealthBar(id, value) {
+
+    const percentage = Math.max(0, Math.min(100, Number(value) || 0));
+
+    document.getElementById(id).style.width = percentage + "%";
+
+}
+
+
+function formatUptime(seconds) {
+
+    seconds = Math.max(0, Math.floor(seconds));
+
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+
+    return `${days}d ${hours}h ${minutes}m`;
+
+}
+
+
+async function updatePiHealth() {
+
+    try {
+
+        const response = await fetch("/api/pi-health", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Health API returned " + response.status);
+        }
+
+        const data = await response.json();
+
+        document.getElementById("cpuUsage").textContent =
+            Number(data.cpu_usage).toFixed(1) + "%";
+
+        setHealthBar("cpuBar", data.cpu_usage);
+
+        document.getElementById("cpuTemp").textContent =
+            data.cpu_temperature == null
+                ? "Unavailable"
+                : Number(data.cpu_temperature).toFixed(1) + " °C";
+
+        document.getElementById("ramUsage").textContent =
+            Number(data.ram_usage).toFixed(1) + "%";
+
+        document.getElementById("ramDetails").textContent =
+            `${data.ram_used_mb} / ${data.ram_total_mb} MB`;
+
+        setHealthBar("ramBar", data.ram_usage);
+
+        document.getElementById("diskUsage").textContent =
+            Number(data.disk_usage).toFixed(1) + "%";
+
+        document.getElementById("diskDetails").textContent =
+            `${data.disk_used_gb} / ${data.disk_total_gb} GB`;
+
+        setHealthBar("diskBar", data.disk_usage);
+
+        document.getElementById("hostname").textContent =
+            data.hostname || "--";
+
+        document.getElementById("ipAddresses").textContent =
+            Array.isArray(data.ip_addresses)
+                ? data.ip_addresses.join(", ")
+                : "--";
+
+        document.getElementById("uptime").textContent =
+            formatUptime(data.uptime_seconds);
+
+        document.getElementById("healthUpdated").textContent =
+            "Last updated: " + new Date().toLocaleTimeString();
+
+    }
+
+    catch (error) {
+
+        document.getElementById("healthUpdated").textContent =
+            "Health API unavailable: " + error.message;
+
+    }
+
+}
+
+
+// =====================================================
+// SENSOR VALUE FORMATTING
 // =====================================================
 
 function formatVector(values) {
@@ -266,7 +974,6 @@ function sensorCard(sensor) {
 
         </div>
 
-
         <div class="section">
 
             <h3>TEMPERATURE</h3>
@@ -274,7 +981,6 @@ function sensorCard(sensor) {
             ${displayValue("Temperature", sensor.temperature, " °C")}
 
         </div>
-
 
         <div class="section">
 
@@ -286,7 +992,6 @@ function sensorCard(sensor) {
 
         </div>
 
-
         <div class="section">
 
             <h3>GYROSCOPE (degrees/s)</h3>
@@ -294,7 +999,6 @@ function sensorCard(sensor) {
             ${displayValue("Gyroscope", formatVector(sensor.gyro))}
 
         </div>
-
 
         <div class="section">
 
@@ -304,7 +1008,6 @@ function sensorCard(sensor) {
 
         </div>
 
-
         <div class="section">
 
             <h3>QUATERNION</h3>
@@ -312,7 +1015,6 @@ function sensorCard(sensor) {
             ${displayValue("W, X, Y, Z", formatVector(sensor.quaternion))}
 
         </div>
-
 
         <div class="section">
 
@@ -333,7 +1035,7 @@ function sensorCard(sensor) {
 
 
 // =====================================================
-// UPDATE STABILITY INDICATOR
+// UPDATE STABILITY
 // =====================================================
 
 function updateStability(stability) {
@@ -376,8 +1078,7 @@ function updateStability(stability) {
 
     else {
 
-        tiltElement.textContent =
-            "Maximum Tilt: N/A";
+        tiltElement.textContent = "Maximum Tilt: N/A";
 
     }
 
@@ -385,14 +1086,16 @@ function updateStability(stability) {
 
 
 // =====================================================
-// FETCH LIVE SENSOR DATA
+// FETCH SENSOR DATA
 // =====================================================
 
 async function updateDashboard() {
 
     try {
 
-        const response = await fetch("/api/data");
+        const response = await fetch("/api/data", {
+            cache: "no-store"
+        });
 
         if (!response.ok) {
             throw new Error("Server error");
@@ -416,19 +1119,26 @@ async function updateDashboard() {
     catch (error) {
 
         document.getElementById("status").textContent =
-            "● Connection lost";
+            "● Raspberry Pi connection lost";
 
     }
 
 }
 
 
-// Refresh every second
+// =====================================================
+// START DASHBOARD
+// =====================================================
+
+createMotorCards();
 
 updateDashboard();
+updatePiHealth();
+checkArduino();
 
 setInterval(updateDashboard, 1000);
-
+setInterval(updatePiHealth, 2000);
+setInterval(checkArduino, 5000);
 
 </script>
 
