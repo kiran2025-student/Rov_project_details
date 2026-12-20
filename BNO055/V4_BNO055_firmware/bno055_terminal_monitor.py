@@ -11,9 +11,14 @@ from bno055_human_readable import describe_orientation
 
 def fmt(vector, unit=""):
     """Format a tuple of sensor values, handling unavailable readings."""
+
     if vector is None:
         return "unavailable"
-    return "(" + ", ".join(f"{value:8.3f}" for value in vector) + f") {unit}"
+
+    return "(" + ", ".join(
+        f"{value:8.3f}" if value is not None else "   N/A "
+        for value in vector
+    ) + f") {unit}"
 
 
 def main():
