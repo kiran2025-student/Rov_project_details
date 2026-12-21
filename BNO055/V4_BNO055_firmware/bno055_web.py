@@ -286,6 +286,36 @@ def control_motor():
     }), (200 if success else 503)
 
 
+@app.route("/api/motors", methods=["POST"])
+def control_all_motors():
+
+    data = request.get_json(silent=True) or {}
+
+    try:
+        pulse = int(data.get("pulse"))
+    except (TypeError, ValueError):
+
+        return jsonify({
+            "success": False,
+            "message": "Pulse must be an integer."
+        }), 400
+
+    if pulse < 1000 or pulse > 2000:
+
+        return jsonify({
+            "success": False,
+            "message": "Pulse must be between 1000 and 2000 microseconds."
+        }), 400
+
+    success, message = send_arduino_command(f"ALL {pulse}")
+
+    return jsonify({
+        "success": success,
+        "pulse": pulse,
+        "message": message
+    }), (200 if success else 503)
+
+
 @app.route("/api/motors/neutral", methods=["POST"])
 def neutral_all_motors():
 
