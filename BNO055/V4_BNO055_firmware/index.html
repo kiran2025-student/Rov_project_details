@@ -233,6 +233,57 @@ button:disabled {
     font-size: 16px;
 }
 
+/* ALL-MOTOR SHARED CONTROL */
+
+.all-motors-control {
+    max-width: 650px;
+    margin: 0 auto 18px;
+    padding: 18px;
+    border: 1px solid #475569;
+    border-radius: 12px;
+    background: #101827;
+}
+
+.all-motors-control h3 {
+    margin-top: 0;
+    color: #38d996;
+    text-align: center;
+}
+
+.all-motors-control label {
+    display: block;
+    margin: 12px 0 8px;
+    color: #cbd5e1;
+}
+
+.all-motors-control input {
+    width: 100%;
+    padding: 11px;
+    border-radius: 7px;
+    border: 1px solid #475569;
+    background: #1e293b;
+    color: white;
+    font-size: 17px;
+}
+
+.all-motors-control input[type="range"] {
+    padding: 0;
+    accent-color: #38d996;
+}
+
+.all-motors-control .pulse-display {
+    color: #38d996;
+}
+
+.all-motors-apply-button {
+    display: block;
+    width: 100%;
+    margin-top: 15px;
+    padding: 14px;
+    background: #15803d;
+    font-size: 16px;
+}
+
 #motorMessage {
     text-align: center;
     margin-top: 15px;
@@ -431,6 +482,47 @@ footer {
         Checking Arduino connection...
     </div>
 
+    <!-- SHARED CONTROL FOR ALL FOUR MOTORS -->
+    <div class="all-motors-control">
+
+        <h3>CONTROL ALL FOUR MOTORS TOGETHER</h3>
+
+        <label for="allPulseSlider">Common ESC Pulse Width (µs)</label>
+
+        <input
+            type="range"
+            id="allPulseSlider"
+            min="1000"
+            max="2000"
+            value="1500"
+            oninput="updateAllPulseDisplay()"
+        >
+
+        <input
+            type="number"
+            id="allPulseInput"
+            min="1000"
+            max="2000"
+            value="1500"
+            oninput="updateAllPulseInput()"
+        >
+
+        <div class="pulse-display" id="allPulseDisplay">1500 µs</div>
+
+        <button
+            class="all-motors-apply-button"
+            id="applyAllMotorsButton"
+            onclick="applyAllMotors()"
+        >
+            APPLY TO ALL MOTORS
+        </button>
+
+        <p class="muted" style="text-align:center;">
+            Sends the same pulse command to PCA9685 channels 0, 1, 2 and 3.
+        </p>
+
+    </div>
+
     <div class="motor-grid" id="motorGrid"></div>
 
     <button class="all-neutral-button"
@@ -570,6 +662,88 @@ function updatePulseInput(channel) {
 
     }
 
+}
+
+
+// =====================================================
+// SHARED CONTROL FOR ALL FOUR MOTORS
+// =====================================================
+
+function updateAllPulseDisplay() {
+
+    const value = document.getElementById("allPulseSlider").value;
+
+    document.getElementById("allPulseInput").value = value;
+    document.getElementById("allPulseDisplay").textContent = value + " µs";
+}
+
+function updateAllPulseInput() {
+
+    const input = document.getElementById("allPulseInput");
+    const value = input.value;
+
+    if (value === "") return;
+
+    const pulse = Number(value);
+
+    if (Number.isInteger(pulse) && pulse >= 1000 && pulse <= 2000) {
+        document.getElementById("allPulseSlider").value = pulse;
+        document.getElementById("allPulseDisplay").textContent = pulse + " µs";
+    }
+}
+
+async function applyAllMotors() {
+
+    const pulse = Number(document.getElementById("allPulseInput").value);
+    const button = document.getElementById("applyAllMotorsButton");
+
+    if (!Number.isInteger(pulse) || pulse < 1000 || pulse > 2000) {
+        showMotorMessage("Enter a pulse between 1000 and 2000 µs.", true);
+        return;
+    }
+
+    if (!confirm(`Send ${pulse} µs to ALL FOUR motors?`)) {
+        return;
+    }
+
+    button.disabled = true;
+
+    try {
+
+        const response = await fetch("/api/motors", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                pulse: pulse
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "All-motor command failed");
+        }
+
+        // Keep each individual motor control display in sync.
+        for (let i = 0; i < motorCount; i++) {
+            document.getElementById("slider" + i).value = pulse;
+            document.getElementById("pulse" + i).value = pulse;
+            document.getElementById("display" + i).textContent = pulse + " µs";
+        }
+
+        showMotorMessage(`All four motors commanded to ${pulse} µs.`, false);
+        checkArduino();
+
+    } catch (error) {
+
+        showMotorMessage(error.message, true);
+
+    } finally {
+
+        button.disabled = false;
+    }
 }
 
 
@@ -728,6 +902,10 @@ async function allMotorsNeutral() {
             document.getElementById("display" + i).textContent = "1500 µs";
 
         }
+
+        document.getElementById("allPulseSlider").value = 1500;
+        document.getElementById("allPulseInput").value = 1500;
+        document.getElementById("allPulseDisplay").textContent = "1500 µs";
 
         showMotorMessage("All motors commanded to neutral.", false);
 
